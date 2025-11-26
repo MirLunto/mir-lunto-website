@@ -159,109 +159,227 @@ bgVideo.addEventListener('error', function() {
 // 在现有代码基础上添加：
 
 // 后端API地址（本地开发时）
-const API_BASE = 'https://mir-lunto-b09fkuzli-mir-luntos-projects.vercel.app/api';
+// 使用新的纯前端评论系统，不需要后端API
+// 删除这行代码，或者注释掉
+// const API_BASE = 'https://mir-lunto-b09fkuzli-mir-luntos-projects.vercel.app/api';
 // 部署后改为你的Vercel域名，如：https://your-app.vercel.app/api
-
-// 评论功能
-async function loadComments() {
-  try {
-    const response = await fetch(`${API_BASE}/comments`);
-    const result = await response.json();
-    
-    if (result.success) {
-      displayComments(result.data);
+// ==================== 纯前端评论系统 ====================
+class CommentSystem {
+    constructor() {
+        this.comments = [];
+        this.dataFileUrl = 'https://raw.githubusercontent.com/MirLunto/mir-lunto-data/main/comments.json';
+        this.init();
     }
-  } catch (error) {
-    console.error('加载评论失败:', error);
-  }
-}
 
-function displayComments(comments) {
-  const commentsContainer = document.getElementById('commentsContainer');
-  if (!commentsContainer) return;
-
-  commentsContainer.innerHTML = comments.map(comment => `
-    <div class="comment-item">
-      <div class="comment-header">
-        <strong>${comment.name}</strong>
-        <span class="comment-time">${comment.time}</span>
-      </div>
-      <div class="comment-content">${comment.content}</div>
-    </div>
-  `).join('');
-}
-
-async function submitComment(name, content) {
-  try {
-    const response = await fetch(`${API_BASE}/comments`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ name, content })
-    });
-    
-    const result = await response.json();
-    
-    if (result.success) {
-      await loadComments(); // 重新加载评论
-      return true;
-    } else {
-      alert(result.message || '发布失败');
-      return false;
+    async init() {
+        await this.loadComments();
+        this.displayComments();
+        this.setupEventListeners();
     }
-  } catch (error) {
-    console.error('发布评论失败:', error);
-    alert('网络错误，请稍后重试');
-    return false;
-  }
+
+    // 从GitHub加载评论数据
+    async loadComments() {
+        try {
+            const response = await fetch(this.dataFileUrl + '?t=' + Date.now());
+            if (response.ok) {
+                const data = await response.json();
+                this.comments = data.comments || [];
+                console.log('从GitHub加载评论成功:', this.comments.length, '条');
+            } else {
+                this.loadFromLocalStorage();
+            }
+        } catch (error) {
+            console.warn('GitHub数据加载失败，使用本地存储:', error);
+            this.loadFromLocalStorage();
+        }
+    }
+
+    // 从本地存储加载
+    loadFromLocalStorage() {
+        const saved = localStorage.getItem('mir-lunto-comments');
+        if (saved) {
+            this.comments = JSON.parse(saved);
+            console.log('从本地存储加载评论:', this.comments.length, '条');
+        } else {
+            this.comments = [
+                {
+                    id: 1,
+                    name: 'Mir-Lunto',
+                    content: '欢迎来到我的空间！这里记录了我的学习历程和项目经验。',
+                    time: new Date().toLocaleString('zh-CN'),
+                    device: '示例数据'
+                }
+            ];
+        }
+    }
+
+    // 保存到本地存储
+    saveToLocalStorage() {
+        localStorage.setItem('mir-lunto-comments', JSON.stringify(this.comments));
+    }
+
+    // 提交新评论
+    async submitComment(name, content) {
+        const newComment = {
+            id: Date.now(),
+            name: name.trim(),
+            content: content.trim(),
+            time: new Date().toLocaleString('zh-CN'),
+            device: this.getDeviceInfo()
+        };
+
+        this.comments.unshift(newComment);
+        this.saveToLocalStorage();
+        this.displayComments();
+        this.showMessage('评论发布成功！', 'success');
+        return true;
+    }
+
+    // 显示评论
+    displayComments() {
+        const container = document.getElementById('commentsContainer');
+        if (!container) return;
+
+        if (this.comments.length === 0) {
+            container.innerHTML = '<div class="no-comments">暂无评论，快来留下第一条吧！</div>';
+            return;
+        }
+
+        container.innerHTML = this.comments.map(comment => `
+            <div class="comment-item">
+                <div class="comment-header">
+                    <strong>${this.escapeHtml(comment.name)}</strong>
+                    <span class="comment-time">${comment.time}</span>
+                </div>
+                <div class="comment-content">${this.escapeHtml(comment.content)}</div>
+                ${comment.device ? `<div class="comment-device">来自: ${comment.device}</div>` : ''}
+            </div>
+        `).join('');
+    }
+
+    // 设置事件监听
+    setupEventListeners() {
+        const submitBtn = document.getElementById('submitComment');
+        if (submitBtn) {
+            submitBtn.addEventListener('click', () => this.handleSubmit());
+        }
+
+        const contentInput = document.getElementById('commentContent');
+        if (contentInput) {
+            contentInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter' && e.ctrlKey) {
+                    this.handleSubmit();
+                }
+            });
+        }
+    }
+
+    // 处理评论提交
+    async handleSubmit() {
+        const nameInput = document.getElementById('commentName');
+        const contentInput = document.getElementById('commentContent');
+        
+        const name = nameInput?.value.trim() || '';
+        const content = contentInput?.value.trim() || '';
+
+        if (!name) {
+            this.showMessage('请填写您的名字', 'error');
+            return;
+        }
+
+        if (!content) {
+            this.showMessage('请填写评论内容', 'error');
+            return;
+        }
+
+        if (content.length > 500) {
+            this.showMessage('评论内容不能超过500字', 'error');
+            return;
+        }
+
+        const submitBtn = document.getElementById('submitComment');
+        const originalText = submitBtn.textContent;
+        submitBtn.textContent = '发布中...';
+        submitBtn.disabled = true;
+
+        try {
+            await this.submitComment(name, content);
+            if (nameInput) nameInput.value = '';
+            if (contentInput) contentInput.value = '';
+        } catch (error) {
+            this.showMessage('发布失败: ' + error.message, 'error');
+        } finally {
+            submitBtn.textContent = originalText;
+            submitBtn.disabled = false;
+        }
+    }
+
+    // 显示消息
+    showMessage(message, type = 'info') {
+        const existingMessage = document.querySelector('.message');
+        if (existingMessage) existingMessage.remove();
+
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${type}`;
+        messageDiv.textContent = message;
+        messageDiv.style.cssText = `
+            position: fixed; top: 20px; right: 20px; padding: 12px 20px;
+            background: ${type === 'error' ? '#f44336' : type === 'success' ? '#4CAF50' : '#2196F3'};
+            color: white; border-radius: 5px; z-index: 10000;
+            animation: slideIn 0.3s ease; max-width: 300px;
+        `;
+        document.body.appendChild(messageDiv);
+        setTimeout(() => messageDiv.remove(), 3000);
+    }
+
+    // 获取设备信息
+    getDeviceInfo() {
+        const ua = navigator.userAgent;
+        let device = '未知设备';
+        if (ua.includes('Mobile')) device = '手机';
+        else if (ua.includes('Tablet')) device = '平板';
+        else device = '电脑';
+        
+        if (ua.includes('Chrome')) device += ' Chrome';
+        else if (ua.includes('Firefox')) device += ' Firefox';
+        else if (ua.includes('Safari')) device += ' Safari';
+        else if (ua.includes('Edge')) device += ' Edge';
+        
+        return device;
+    }
+
+    // HTML转义
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
 }
 
-// 初始化评论功能
-function initCommentSystem() {
-  // 在文章部分后面添加评论界面
-  const articlesSection = document.querySelector('#articles');
-  if (articlesSection) {
-    articlesSection.insertAdjacentHTML('afterend', `
-      <section id="comments" class="content-section">
-        <h2>留言区</h2>
-        <div class="comment-form">
-          <input type="text" id="commentName" placeholder="你的名字" maxlength="20">
-          <textarea id="commentContent" placeholder="留下你的想法..." maxlength="500"></textarea>
-          <button id="submitComment">发布留言</button>
-        </div>
-        <div id="commentsContainer" class="comments-list">
-          <!-- 评论会动态加载到这里 -->
-        </div>
-      </section>
-    `);
+// 初始化评论系统
+let commentSystem;
 
-    // 添加提交事件
-    document.getElementById('submitComment').addEventListener('click', async () => {
-      const name = document.getElementById('commentName').value.trim();
-      const content = document.getElementById('commentContent').value.trim();
-      
-      if (!name || !content) {
-        alert('请填写姓名和内容');
-        return;
-      }
-
-      const success = await submitComment(name, content);
-      if (success) {
-        document.getElementById('commentName').value = '';
-        document.getElementById('commentContent').value = '';
-      }
-    });
-
-    // 加载已有评论
-    loadComments();
-  }
-}
-
-// 在DOM加载完成后初始化
+// 在DOM加载完成后初始化评论系统
 document.addEventListener('DOMContentLoaded', function() {
-  // 你现有的代码...
-  
-  // 初始化评论系统
-  initCommentSystem();
+    commentSystem = new CommentSystem();
+    
+    // 确保评论容器存在
+    if (!document.getElementById('commentsContainer')) {
+        const articlesSection = document.querySelector('#articles');
+        if (articlesSection) {
+            articlesSection.insertAdjacentHTML('afterend', `
+                <section id="comments" class="content-section">
+                    <h2>💬 留言区</h2>
+                    <div class="comment-form">
+                        <input type="text" id="commentName" placeholder="怎么称呼您？" maxlength="20">
+                        <textarea id="commentContent" placeholder="分享您的想法...（支持Ctrl+Enter快捷提交）" maxlength="500"></textarea>
+                        <button id="submitComment">发布留言</button>
+                    </div>
+                    <div id="commentsContainer" class="comments-list">
+                        <!-- 评论将动态加载到这里 -->
+                    </div>
+                </section>
+            `);
+        }
+    }
 });
