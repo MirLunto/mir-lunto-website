@@ -1,0 +1,67 @@
+name: Optimize and Deploy
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+        cache: 'npm'
+        
+    - name: Install optimization tools
+      run: |
+        npm install -g html-minifier terser clean-css-cli
+        npm install -g sharp
+        
+    - name: Minify HTML
+      run: |
+        html-minifier --collapse-whitespace --remove-comments \
+        --remove-optional-tags --remove-redundant-attributes \
+        --remove-script-type-attributes --remove-tag-whitespace \
+        --use-short-doctype --minify-css true --minify-js true \
+        -o index.min.html index.html
+        mv index.min.html index.html
+        
+    - name: Minify CSS
+      run: |
+        cleancss -o style.min.css style.css
+        mv style.min.css style.css
+        
+    - name: Minify JavaScript
+      run: |
+        terser script.js -o script.min.js \
+          --compress --mangle \
+          --comments false
+        mv script.min.js script.js
+        
+    - name: Optimize Images
+      run: |
+        mkdir -p assets/optimized
+        if [ -f "assets/muzimi.mp4" ]; then
+          echo "视频文件存在，跳过优化（建议手动压缩）"
+        fi
+        
+    - name: Run Lighthouse CI
+      uses: treosh/lighthouse-ci-action@v10
+      with:
+        uploadArtifacts: true
+        temporaryPublicStorage: true
+        
+    - name: Deploy to GitHub Pages
+      if: github.ref == 'refs/heads/main'
+      uses: peaceiris/actions-gh-pages@v3
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./
